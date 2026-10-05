@@ -76,6 +76,10 @@ ticker.
   Lesson: a "trim before first volume > 0" rule failed (it dropped only 15
   rows) because the stale stretches contain stray small-volume days (e.g. SW
   on 2015-01-07, volume 500). Hence the explicit per-ticker cut dates.
+- `validate_clean(df, max_flat_run=10)` — run after `clean_volume`; asserts
+  no `volume == 0` rows remain and no ticker has a run of unchanged closes
+  longer than 10 days. Tested: passes on the cleaned data, fails on the raw
+  data (max flat run 66 days).
 
 ### First full run (2026-09-14)
 
@@ -98,6 +102,24 @@ ticker.
   100, and 322 flat-window RSI NaNs. After cleaning, `vol_21 = 0`,
   `vol_ratio_21 = 0` and post-warmup RSI NaNs are all 0; rows with RSI
   exactly 100 fell from 702 to 94.
+
+### Spin-off adjustment artifacts (found 2026-10-04)
+
+- DHR 2016-07-05 +61.2% is a yfinance spin-off mis-adjustment (Fortive): a
+  level shift in the price series, not a one-day spike. `auto_adjust`
+  handles splits and dividends, not spin-offs.
+- A check of 22 known spin-offs found more suspect jumps on the spin-off
+  date:
+  - DD 2019-06-03 +17.8%
+  - HPQ 2015-11-02 +13.0%
+  - DD 2025-11-04 +8.8%
+  - T 2022-04-11 +7.7%
+  - GE 2024-04-03 +6.7%
+  - MMM 2024-04-01 +6.0%
+  - GE 2023-01-04 +5.8%
+- Planned fix: treat every known spin-off date as a series break (likely via
+  a `series_id` column) so no feature or forward-return window crosses it.
+  DHR is handled by this mechanism, not by adding it to `CUT_DATES`.
 
 ## Known TODO for real data
 
@@ -135,12 +157,12 @@ data = df.dropna(subset=feature_cols + [target_col])
 
 Remaining Phase 0 items:
 
-1. **Post-cleaning validation check** — assert no long zero-volume or
-   flat-price runs remain after `clean_volume` (guards against new
-   constituents bringing in the same problem).
-2. **Investigate DHR 2016-07-05 +61%** daily return — likely a Fortive
-   spin-off adjustment artifact (`auto_adjust` handles splits/dividends, not
-   spin-offs).
+1. ~~Post-cleaning validation check~~ — done: `validate_clean` (see data
+   layer).
+2. **Spin-off series breaks** — DHR investigated (confirmed mis-adjustment);
+   implement the planned fix: mark every known spin-off date as a series
+   break (e.g. a `series_id` column) so no feature or forward-return window
+   crosses it. See "Spin-off adjustment artifacts" above.
 3. **RSI 0/0 guard** in `add_rsi`.
 4. **Move dataset prep** from `scratch.ipynb` into `sp500sr/dataset.py`.
 
