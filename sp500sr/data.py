@@ -174,3 +174,24 @@ if __name__ == "__main__":
     if not df.empty:
         print(f"date range        : {df['date'].min().date()} -> {df['date'].max().date()}")
     print(f"dataframe shape   : {df.shape}")
+
+CUT_DATES = {               # first real trading day
+    "SW": "2024-07-08",     # smurfit westrock nyse listing
+    "FERG": "2021-03-08",   # ferguson nyse listing
+    "AMCR": "2019-06-11",   # amcor nyse listing
+    "HWM": "2016-12-23",    # end of zero volume block after alcoa split
+    "VRT": "2020-02-07",    # vertic merger; earlier rows are spac shell
+}
+
+def clean_volume(df):
+    # rule one, map each row's ticker to its cut date
+    cutoff = pd.to_datetime(df["ticker"].map(CUT_DATES))
+    keep = (cutoff.isna()) | (df["date"] >= cutoff)
+    df = df[keep]
+
+    # rule two: drop remaining single day zero volume glitches
+    df = df[df["volume"] > 0]
+
+    return df.reset_index(drop=True)
+
+
