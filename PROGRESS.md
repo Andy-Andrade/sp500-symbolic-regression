@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-09-14
+Last updated: 2026-10-04
 
 ## Project direction
 
@@ -35,10 +35,11 @@ changed in the move.
 ### Verified on real data
 
 All five feature/target functions were checked against the real frame in the
-notebook: RSI lands in 0-100, momentum values are realistic, `vol_ratio`
-spiked ~3x on the 2025-12-19 quad-witching day (a good sign the liquidity
-feature is picking up real structure), and the last rows of `fwd_return` are
-correctly NaN per ticker.
+notebook: RSI lands in 0-100, momentum values are realistic, AAPL's
+`vol_ratio` hit 2.99x on the 2025-12-19 quad-witching day (cross-sectional
+median that day was 2.0x — still a good sign the liquidity feature is picking
+up real structure), and the last rows of `fwd_return` are correctly NaN per
+ticker.
 
 ## Data layer — `sp500sr/data.py` (added 2026-09-14)
 
@@ -58,27 +59,55 @@ correctly NaN per ticker.
   parquet cache at `data/raw/ohlcv_combined.parquet` if present, otherwise
   downloads and writes it. `python -m sp500sr.data` runs it and prints a
   summary.
+- `clean_volume(df)` (added 2026-10-04) — applied to the raw data before
+  any feature functions; the cached parquet stays raw and cleaning happens in
+  code. Rule 1 cuts each ticker in `CUT_DATES` to its first real trading day.
+  Rule 2 drops any remaining `volume == 0` rows (single-day glitches).
+  `CUT_DATES`:
+  - `SW` 2024-07-08 — Smurfit WestRock NYSE listing; stale pre-listing
+    history before
+  - `FERG` 2021-03-08 — Ferguson NYSE listing; stale pre-listing history
+    before
+  - `AMCR` 2019-06-11 — Amcor NYSE listing; stale pre-listing history before
+  - `HWM` 2016-12-23 — zero-volume block in its first 37 rows after the
+    Alcoa/Arconic split
+  - `VRT` 2020-02-07 — Vertiv merger; earlier rows are the SPAC shell
+
+  Lesson: a "trim before first volume > 0" rule failed (it dropped only 15
+  rows) because the stale stretches contain stray small-volume days (e.g. SW
+  on 2015-01-07, volume 500). Hence the explicit per-ticker cut dates.
 
 ### First full run (2026-09-14)
 
 - 503 tickers from Wikipedia → **501 with data, 2 failed** (`FDXF`, `HONA` —
   both recent spinoffs with no history in the window; correctly skipped)
 - Date range retrieved: **2015-01-02 → 2025-12-30**
-- Final shape: **(1336530, 7)**, ~2765 rows per ticker
+- Final shape: **(1336530, 7)**; 2765 rows per ticker is the max/median
+  (458 tickers have full history), mean is ~2,668
 - Cache reload verified at ~0.45s (no re-download)
 - Verified end to end: all four feature functions plus `add_forward_return`
   run cleanly on the real frame; per-ticker boundaries hold (last row per
   ticker has NaN `fwd_return`).
 
+### Cleaning results (2026-10-04)
+
+- Raw 1,336,530 → cleaned **1,331,032** rows (5,498 dropped: 5,480 from
+  rule 1, 18 single-day glitches from rule 2).
+- **Resolved:** the SW/FERG/AMCR stale pre-listing data (zero volume, flat
+  close) that was producing `vol_21 = 0`, `vol_ratio_21 = 0`, RSI pinned at
+  100, and 322 flat-window RSI NaNs. After cleaning, `vol_21 = 0`,
+  `vol_ratio_21 = 0` and post-warmup RSI NaNs are all 0; rows with RSI
+  exactly 100 fell from 702 to 94.
+
 ## Known TODO for real data
 
 - `add_rsi`: division by zero when a window has no losses (`avg_loss == 0` →
-  `rs = inf`). On the real data this turned out to be benign — `100 -
-  100/(1+inf)` evaluates to exactly `100.0`, which is the correct RSI limit,
-  and no `inf` values land in the column. The remaining edge case is a
-  completely flat window (`avg_gain == avg_loss == 0` → `0/0` → NaN). Still
-  worth an explicit epsilon/fillna guard, but it is not corrupting output
-  today.
+  `rs = inf`). `100 - 100/(1+inf)` evaluates to exactly `100.0`, which is the
+  correct RSI limit, and no `inf` values land in the column. A completely
+  flat window (`avg_gain == avg_loss == 0` → `0/0` → NaN) did occur on the
+  raw data (322 rows, all from the stale SW/FERG/AMCR stretches) and is gone
+  after cleaning, but the function still needs an explicit epsilon/fillna
+  guard.
 
 ## Dataset prep (in progress, currently in `scratch.ipynb`)
 
@@ -88,8 +117,10 @@ target_col = "fwd_return"
 data = df.dropna(subset=feature_cols + [target_col])
 ```
 
-- 1,336,530 raw rows → **1,323,149 after dropna** (13,381 dropped, ~1%,
-  consistent with the expected rolling-window warmup).
+- On the cleaned frame: 1,331,032 rows → **1,318,006 after dropna**. dropna
+  now drops exactly 13,026 rows = 26 warmup/tail rows × 501 tickers (21-row
+  feature warmup + 5-row forward-return tail). Before cleaning it dropped
+  13,381; the extra 355 were mostly flat-window RSI NaNs from stale data.
 - This code should eventually move out of the notebook into
   `sp500sr/dataset.py`.
 
@@ -102,12 +133,25 @@ data = df.dropna(subset=feature_cols + [target_col])
 
 ## Still to build (next up)
 
-1. **Time-based split** — train ≤ 2021-12-31, val ≤ 2023-12-31, test after
-   (boundaries already in `config.yaml` under `splits`).
-2. **Embargo of `horizon` days at each split boundary** so the 5-day
-   forward-return windows can't leak across the train/val/test cuts.
-3. PySR run + baselines.
-4. Evaluation: IC and a long-short backtest.
+Remaining Phase 0 items:
+
+1. **Post-cleaning validation check** — assert no long zero-volume or
+   flat-price runs remain after `clean_volume` (guards against new
+   constituents bringing in the same problem).
+2. **Investigate DHR 2016-07-05 +61%** daily return — likely a Fortive
+   spin-off adjustment artifact (`auto_adjust` handles splits/dividends, not
+   spin-offs).
+3. **RSI 0/0 guard** in `add_rsi`.
+4. **Move dataset prep** from `scratch.ipynb` into `sp500sr/dataset.py`.
+
+Then:
+
+5. **Time-based split with a 5-day embargo** — train ≤ 2021, val 2022–2023,
+   test 2024–2025 (boundaries already in `config.yaml` under `splits`). The
+   embargo at each boundary stops the 5-day forward-return windows leaking
+   across the cuts.
+6. PySR run + baselines.
+7. Evaluation: IC and a long-short backtest.
 
 ## Workflow notes
 
