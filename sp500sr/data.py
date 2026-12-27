@@ -180,7 +180,7 @@ CUT_DATES = {               # first real trading day
     "FERG": "2021-03-08",   # ferguson nyse listing
     "AMCR": "2019-06-11",   # amcor nyse listing
     "HWM": "2016-12-23",    # end of zero volume block after alcoa split
-    "VRT": "2020-02-07",    # vertic merger; earlier rows are spac shell
+    "VRT": "2020-02-07",    # vertiv merger; earlier rows are spac shell
 }
 
 def clean_volume(df):
@@ -193,5 +193,19 @@ def clean_volume(df):
     df = df[df["volume"] > 0]
 
     return df.reset_index(drop=True)
+
+def validate_clean(df, max_flat_run = 10):
+    """fail loudly if stale data is present after cleaning"""
+    # check one: no zero volume rows
+    assert (df["volume"] > 0).all(), "zero-volume rows remain"
+
+    # check two: longest run of unchanged closes per ticker
+    prev_close = df.groupby("ticker")["close"].shift(1)
+    is_flat = df["close"] == prev_close
+    run_id = (~is_flat).groupby(df["ticker"]).cumsum()
+    run_len = is_flat.groupby([df["ticker"], run_id]).sum()
+    worst = run_len.max()
+    assert worst <= max_flat_run, f"flat-price run of {worst} days found"
+
 
 

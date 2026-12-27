@@ -174,9 +174,3 @@ Then:
    across the cuts.
 6. PySR run + baselines.
 7. Evaluation: IC and a long-short backtest.
-
-## Workflow notes
-
-This codebase is being hand-built incrementally, one function at a time,
-each tested before moving on. Don't rewrite or refactor functions already
-marked done above — only add what's explicitly asked for next.
