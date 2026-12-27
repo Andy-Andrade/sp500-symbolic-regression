@@ -10,7 +10,7 @@ beyond plain momentum — not a straight alpha hunt. The research question is
 whether discovered equations combine feature types (e.g. RSI conditional on a
 momentum regime).
 
-## Done, tested, and understood — do not rewrite
+## Done and tested
 
 All feature/target functions use a per-ticker `groupby` so ticker boundaries
 never leak into each other (shifts, diffs, rolling windows all respect it).
