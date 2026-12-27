@@ -20,7 +20,7 @@ Daily prices and volumes from Yahoo Finance for 501 S&P 500 stocks, January 2015
 | Cut from five stocks, before their current listing, merger or split | 5,480 |
 | Cut as single days with zero volume | 18 |
 | Left after cleaning | 1,331,032 |
-| With all four features and a 5-day return | 1,318,006 |
+| With all four features and a 5-day return | 1,317,980 |
 
 My first cleaning rule started each stock at its first day with any volume. It removed only 15 rows, because the stale stretches contain stray days with small volumes. So I set the first day by hand for each of the five stocks. The dates and reasons are in `CUT_DATES` in `sp500sr/data.py`.
 
@@ -50,13 +50,14 @@ Then, from the repo folder:
 
 ```python
 from sp500sr.config import load_config
-from sp500sr.data import fetch_universe_ohlcv, clean_volume, validate_clean
+from sp500sr.data import fetch_universe_ohlcv, clean_volume, validate_clean, add_series_id
 from sp500sr.features import add_momentum, add_volatility, add_volume_ratio, add_rsi, zscore_features
 from sp500sr.targets import add_forward_return
 
 df, _ = fetch_universe_ohlcv(load_config())
 df = clean_volume(df)
 validate_clean(df)
+df = add_series_id(df)
 
 df = add_momentum(df)
 df = add_volatility(df)
@@ -81,13 +82,12 @@ I wrote the code, with help from Claude on the part that downloads the data. I a
 ## Known problems
 
 - The stock list is the S&P 500 on the day of the download, so companies that dropped out before then are missing. That tends to make past returns look better than they were.
-- Some spin-offs still show up as false jumps. Danaher shows a gain of 61.2% on July 5, 2016.
+- Danaher's false 61.2% jump on July 5, 2016 is now handled with a series break. I only checked 22 known spin-offs, so others could remain.
 
 ## Next
 
-1. Fix the spin-off jumps.
-2. Split the data by time: train through 2021, tune on 2022 and 2023, test on 2024 and 2025, with a 5-day gap so no return overlaps two periods.
-3. Run symbolic regression and compare it with a linear model, XGBoost and a small neural network.
-4. Run a backtest.
+1. Split the data by time: train through 2021, tune on 2022 and 2023, test on 2024 and 2025, with a 5-day gap so no return overlaps two periods.
+2. Run symbolic regression and compare it with a linear model, XGBoost and a small neural network.
+3. Run a backtest.
 
 More on the cleaning, with a chart you can drag through: [project page](https://andy-andrade.github.io/andyandrade.githu.io/SP500-Symbolic-Regression.html)

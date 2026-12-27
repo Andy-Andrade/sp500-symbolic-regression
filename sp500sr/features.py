@@ -2,30 +2,30 @@ import pandas as pd
 
 def add_momentum(df, window=21):
     df[f"mom_{window}"] = (
-        df["close"] / df.groupby("ticker")["close"].shift(window) - 1
+        df["close"] / df.groupby("series_id")["close"].shift(window) - 1
     )
     return df
 
 def add_volatility(df,window=21):
-    daily_ret = df.groupby("ticker")["close"].pct_change()
+    daily_ret = df.groupby("series_id")["close"].pct_change()
     df[f"vol_{window}"] = (
-        daily_ret.groupby(df["ticker"]).rolling(window).std().reset_index(0, drop=True)
+        daily_ret.groupby(df["series_id"]).rolling(window).std().reset_index(0, drop=True)
     )
     return df
 
 def add_volume_ratio(df, window = 21):
     avg_volume = (
-        df.groupby("ticker")["volume"].rolling(window).mean().reset_index(0, drop=True)
+        df.groupby("series_id")["volume"].rolling(window).mean().reset_index(0, drop=True)
     )
     df[f"vol_ratio_{window}"] = df["volume"] / avg_volume
     return df
 
 def add_rsi(df, window=14):
-    delta = df.groupby("ticker")["close"].diff()
+    delta = df.groupby("series_id")["close"].diff()
     gain = delta.clip(lower=0)
     loss = -delta.clip(upper=0)
-    avg_gain = gain.groupby(df["ticker"]).rolling(window).mean().reset_index(0, drop=True)
-    avg_loss = loss.groupby(df["ticker"]).rolling(window).mean().reset_index(0, drop=True)
+    avg_gain = gain.groupby(df["series_id"]).rolling(window).mean().reset_index(0, drop=True)
+    avg_loss = loss.groupby(df["series_id"]).rolling(window).mean().reset_index(0, drop=True)
 
     ## rs value
     rs = avg_gain / avg_loss

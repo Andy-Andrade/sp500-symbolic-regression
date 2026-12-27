@@ -192,7 +192,24 @@ def clean_volume(df):
     # rule two: drop remaining single day zero volume glitches
     df = df[df["volume"] > 0]
 
+
     return df.reset_index(drop=True)
+
+def add_series_id(df):
+    # copy of name
+    df["series_id"] = df["ticker"]
+
+    # find the rows to change
+    moved = (
+        (df["ticker"] == "DHR")
+        & (df["date"] >= "2016-07-05")
+    )
+
+    # change those rows
+    df.loc[moved, "series_id"] = "DHR_2"
+
+    return df
+
 
 def validate_clean(df, max_flat_run = 10):
     """fail loudly if stale data is present after cleaning"""

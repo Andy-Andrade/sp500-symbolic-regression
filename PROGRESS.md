@@ -1,6 +1,6 @@
 # Progress
 
-Last updated: 2026-10-04
+Last updated: 2026-12-26
 
 ## Project direction
 
@@ -12,13 +12,14 @@ momentum regime).
 
 ## Done and tested
 
-All feature/target functions use a per-ticker `groupby` so ticker boundaries
-never leak into each other (shifts, diffs, rolling windows all respect it).
+All feature/target functions group by `series_id` (see `add_series_id` below),
+so shifts, diffs and rolling windows never cross from one ticker to another,
+or across a series break within a ticker.
 
 - `sp500sr/targets.py` — `add_forward_return(df, horizon=1)`
 - `sp500sr/features.py` — `add_momentum(df, window=21)`, `add_volatility(df,
   window=21)`, `add_volume_ratio(df, window=21)` (today's volume / rolling
-  mean of volume, per ticker), and `add_rsi(df, window=14)` (`.diff()` →
+  mean of volume, per series), and `add_rsi(df, window=14)` (`.diff()` →
   gain/loss via `.clip()` → rolling-mean avg gain/loss → `rs =
   avg_gain/avg_loss` → `rsi = 100 - 100/(1+rs)`, simple rolling-mean version,
   not Wilder's smoothing; values verified in the 0-100 range)
@@ -80,6 +81,9 @@ ticker.
   no `volume == 0` rows remain and no ticker has a run of unchanged closes
   longer than 10 days. Tested: passes on the cleaned data, fails on the raw
   data (max flat run 66 days).
+- `add_series_id(df)` (added 2026-12-26) — run after `validate_clean` and
+  before any feature functions. Copies `ticker` into a new `series_id` column,
+  then labels DHR rows from 2016-07-05 on as `DHR_2`. `ticker` is unchanged.
 
 ### First full run (2026-09-14)
 
@@ -108,6 +112,8 @@ ticker.
 - DHR 2016-07-05 +61.2% is a yfinance spin-off mis-adjustment (Fortive): a
   level shift in the price series, not a one-day spike. `auto_adjust`
   handles splits and dividends, not spin-offs.
+- **Resolved (2026-12-26):** `add_series_id` puts a series break at that date,
+  so no feature or forward-return window crosses it.
 - A check of 22 known spin-offs found more suspect jumps on the spin-off
   date:
   - DD 2019-06-03 +17.8%
@@ -117,9 +123,10 @@ ticker.
   - GE 2024-04-03 +6.7%
   - MMM 2024-04-01 +6.0%
   - GE 2023-01-04 +5.8%
-- Planned fix: treat every known spin-off date as a series break (likely via
-  a `series_id` column) so no feature or forward-return window crosses it.
-  DHR is handled by this mechanism, not by adding it to `CUT_DATES`.
+- Why only DHR gets a break: the DD (both), HPQ, T, MMM and GE 2023 jumps
+  match reported real moves, so they stay in the data. GE 2024-04-03 is
+  probably real, but I found no report of it.
+- Only those 22 spin-offs were checked, so other false jumps could remain.
 
 ## Known TODO for real data
 
@@ -139,10 +146,12 @@ target_col = "fwd_return"
 data = df.dropna(subset=feature_cols + [target_col])
 ```
 
-- On the cleaned frame: 1,331,032 rows → **1,318,006 after dropna**. dropna
-  now drops exactly 13,026 rows = 26 warmup/tail rows × 501 tickers (21-row
-  feature warmup + 5-row forward-return tail). Before cleaning it dropped
-  13,381; the extra 355 were mostly flat-window RSI NaNs from stale data.
+- On the cleaned frame: 1,331,032 rows → **1,317,980 after dropna**. dropna
+  now drops exactly 13,052 rows = 26 warmup/tail rows × 502 series (21-row
+  feature warmup + 5-row forward-return tail; 501 tickers plus `DHR_2`).
+  Before the DHR break it dropped 13,026 (26 × 501). Before cleaning it
+  dropped 13,381; the extra 355 were mostly flat-window RSI NaNs from stale
+  data.
 - This code should eventually move out of the notebook into
   `sp500sr/dataset.py`.
 
@@ -159,10 +168,8 @@ Remaining Phase 0 items:
 
 1. ~~Post-cleaning validation check~~ — done: `validate_clean` (see data
    layer).
-2. **Spin-off series breaks** — DHR investigated (confirmed mis-adjustment);
-   implement the planned fix: mark every known spin-off date as a series
-   break (e.g. a `series_id` column) so no feature or forward-return window
-   crosses it. See "Spin-off adjustment artifacts" above.
+2. ~~Spin-off series breaks~~ — done: `add_series_id`, DHR only (see
+   "Spin-off adjustment artifacts" above).
 3. **RSI 0/0 guard** in `add_rsi`.
 4. **Move dataset prep** from `scratch.ipynb` into `sp500sr/dataset.py`.
 
